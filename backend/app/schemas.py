@@ -83,3 +83,51 @@ class CheckinIn(BaseModel):
 
 class DayQuery(BaseModel):
     day: Optional[int] = None
+
+
+# ---------------------------------------------------------------- 可用时间征集（断言协议）
+
+class PrivateEventIn(BaseModel):
+    week_index: int = Field(ge=0, le=20)
+    title: str = Field(min_length=1, max_length=80)
+    detail_text: str = Field(default="", max_length=400)
+    start_min: int = Field(ge=0, le=100_000)
+    end_min: int = Field(ge=0, le=100_000)
+
+
+class PrivateEventUpdateIn(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    detail_text: Optional[str] = Field(default=None, max_length=400)
+    start_min: Optional[int] = Field(default=None, ge=0, le=100_000)
+    end_min: Optional[int] = Field(default=None, ge=0, le=100_000)
+
+
+class WindowIn(BaseModel):
+    start_min: int = Field(ge=0, le=100_000)
+    end_min: int = Field(ge=0, le=100_000)
+
+
+class AvailabilityStatementIn(BaseModel):
+    week_index: int = Field(ge=0, le=20)
+    windows: list[WindowIn] = Field(default_factory=list)
+    note: str = Field(default="", max_length=200)
+
+
+class InquiryIn(BaseModel):
+    employee_id: str
+    week_index: int = Field(ge=0, le=20)
+    store_id: str
+    post_id: str
+    start_min: int = Field(ge=0, le=100_000)
+    end_min: int = Field(ge=0, le=100_000)
+    reply_window_min: int = Field(default=30, ge=1, le=24 * 60)
+    linked_draft_shift_id: Optional[str] = None
+
+
+class AssertionIn(BaseModel):
+    decision: Literal["accept", "decline"]
+    note: str = Field(default="", max_length=200)
+
+
+class WithdrawStatementIn(BaseModel):
+    note: str = Field(default="", max_length=200)

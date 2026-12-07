@@ -19,7 +19,7 @@ from __future__ import annotations
 import sqlite3
 
 from .db import hash_password, new_id
-from .serializers import scope_hash
+from .serializers import json_dumps, scope_hash
 from .timeutil import at
 
 DEMO_PASSWORD = "demo1234"
@@ -41,12 +41,18 @@ EMPLOYEES = [
 
 STORE = ("store-1", "星桥社区店", "XQ-01", "虚构市星桥区梧桐路 17 号",
          "本门店、人员、班表均为虚构教学数据；规则为题目自定义，不代表真实劳动法规。")
+# 第二门店：用于“同一员工跨双店候选征询”演示（断言范围指纹含门店，换店必须重新征询）。
+STORE_2 = ("store-2", "星桥邻里店", "XQ-02", "虚构市星桥区枫林巷 8 号",
+           "虚构第二门店；同岗位在不同门店是不同的征询范围。")
 
 POSTS = [
     ("post-cash", "store-1", "CASH", "收银岗"),
     ("post-kitchen", "store-1", "KITCHEN", "后厨岗"),
     ("post-floor", "store-1", "FLOOR", "理货岗"),
     ("post-lead", "store-1", "LEAD", "值班主管岗"),
+    ("post-cash-2", "store-2", "CASH", "收银岗"),
+    ("post-kitchen-2", "store-2", "KITCHEN", "后厨岗"),
+    ("post-floor-2", "store-2", "FLOOR", "理货岗"),
 ]
 
 # (employee_id, post_id, valid_from, valid_to or None, note)
@@ -76,6 +82,15 @@ SKILLS = [
     ("emp-chen", "post-floor", 0, None, "全周有效"),
     ("emp-zhou", "post-lead", 0, None, "主管"),
     ("emp-lin", "post-lead", 0, None, "排班员"),
+    # 第二门店技能：A/G/H 可被征询跨店候选（指纹含门店，换店须重新征询）
+    ("emp-a", "post-cash-2", 0, None, "邻里店收银，全周有效"),
+    ("emp-a", "post-floor-2", 0, None, "邻里店理货，全周有效"),
+    ("emp-g", "post-cash-2", 0, None, "备用员工，邻里店全岗位"),
+    ("emp-g", "post-kitchen-2", 0, at(9, 12), "邻里店后厨资格将在第 1 周周三 12:00 到期（资格将到期演示）"),
+    ("emp-g", "post-floor-2", 0, None, "备用员工，邻里店全岗位"),
+    ("emp-h", "post-cash-2", 0, None, "备用员工，邻里店全岗位"),
+    ("emp-h", "post-kitchen-2", 0, None, "备用员工，邻里店全岗位"),
+    ("emp-h", "post-floor-2", 0, None, "备用员工，邻里店全岗位"),
 ]
 
 # (id, code, employee_id, post_id, start, end, status)
@@ -129,6 +144,7 @@ def seed_all(conn: sqlite3.Connection) -> None:
             (emp_id, no, name, role, pw_hash, salt),
         )
     conn.execute("INSERT INTO stores(id,name,code,address,note) VALUES(?,?,?,?,?)", STORE)
+    conn.execute("INSERT INTO stores(id,name,code,address,note) VALUES(?,?,?,?,?)", STORE_2)
     for pid, sid, code, name in POSTS:
         conn.execute("INSERT INTO posts(id,store_id,code,name) VALUES(?,?,?,?)", (pid, sid, code, name))
     for i, (eid, pid, vf, vt, note) in enumerate(SKILLS):
@@ -167,4 +183,48 @@ def seed_all(conn: sqlite3.Connection) -> None:
         "VALUES(?,?,?,?,?,?,?,?)",
         (new_id("ev-"), "op-seed", SEED_CLOCK_MIN, "emp-lin", "林知夏", "system.seed",
          "虚构门店星桥社区店首周班表与人员技能已初始化（演示数据）", "{}"),
+    )
+    _seed_availability(conn)
+
+
+def _seed_availability(conn: sqlite3.Connection) -> None:
+    """第 1 个公司周（坐标 10080 起）的可用声明与私人事项种子。
+
+    私人事项标题/详情只在员工本人接口出现；主管侧种子只含允许区间。
+    """
+    week1 = 1
+    w1_start = week1 * 10080
+    # A：允许周二 09-13、周四 13-17、周五 22:00→周六 06:00（跨午夜）
+    a_windows = [(at(8, 9), at(8, 13)), (at(10, 13), at(10, 17)),
+                 (at(11, 22), at(12, 6))]
+    # G：仅允许周四 13-17
+    g_windows = [(at(10, 13), at(10, 17))]
+    for emp_id, windows in (("emp-a", a_windows), ("emp-g", g_windows)):
+        sid = f"st-seed-{emp_id}"
+        conn.execute(
+            "INSERT INTO availability_statements(id,employee_id,week_index,status,note,"
+            "submitted_clock_min) VALUES(?,?,?, 'active','',?)",
+            (sid, emp_id, week1, SEED_CLOCK_MIN))
+        for seq, (s, e) in enumerate(windows):
+            conn.execute(
+                "INSERT INTO availability_windows(id,statement_id,employee_id,week_index,"
+                "start_min,end_min,seq) VALUES(?,?,?,?,?,?,?)",
+                (f"aw-seed-{emp_id}-{seq}", sid, emp_id, week1, s, e, seq))
+    # A 的私人不可排事项（主管接口永不返回这些行）
+    private_rows = [
+        ("emp-a", "家人复诊陪同", "周三上午需陪同家人复诊（详情仅本人可见）", at(9, 9), at(9, 12)),
+        ("emp-a", "晚间课程", "周五晚课程，结课后续安排", at(11, 18), at(11, 21)),
+        ("emp-g", "家事处理", "周四上午私人安排", at(10, 8), at(10, 12)),
+    ]
+    for i, (emp_id, title, detail, s, e) in enumerate(private_rows):
+        conn.execute(
+            "INSERT INTO private_events(id,employee_id,week_index,title,detail_text,start_min,end_min,"
+            "created_clock_min,updated_clock_min) VALUES(?,?,?,?,?,?,?,?,?)",
+            (f"pe-seed-{i+1}", emp_id, week1, title, detail, s, e, SEED_CLOCK_MIN, SEED_CLOCK_MIN))
+    conn.execute(
+        "INSERT INTO audit_events(id,operation_id,clock_min,actor_id,actor_name,type,message,payload_json) "
+        "VALUES(?,?,?,?,?,?,?,?)",
+        (new_id("ev-"), "op-seed", SEED_CLOCK_MIN, None, "系统", "availability.seed",
+         "第 1 周可用声明种子已写入：员工允许区间对主管可见，私人事项仅本人可见",
+         json_dumps({"week_index": week1, "week_start_min": w1_start})),
     )

@@ -317,3 +317,191 @@ export const ISSUE_LABEL: Record<string, string> = {
   SKILL_NOT_YET_VALID: '技能未生效',
   BAD_INTERVAL: '时间区间非法',
 }
+
+// ================================================================ 可用时间征集（断言协议）
+
+export interface PrivateEvent {
+  id: string
+  week_index: number
+  title: string
+  detail_text: string
+  start_min: number
+  end_min: number
+  start_text: string
+  end_text: string
+  range_text: string
+}
+
+export interface AvailabilityWindow {
+  id?: string
+  start_min: number
+  end_min: number
+  start_text?: string
+  end_text?: string
+  range_text?: string
+  duration_min?: number
+}
+
+export interface AvailabilityStatement {
+  id: string
+  week_index: number
+  status: 'active' | 'withdrawn'
+  windows: AvailabilityWindow[]
+  note?: string
+  withdraw_note?: string
+  submitted_clock_min: number
+  submitted_text: string
+  withdrawn_clock_min: number | null
+  withdrawn_text: string | null
+}
+
+export interface CandidateAssertion {
+  id: string
+  inquiry_id: string
+  decision: 'accept' | 'decline'
+  decision_text: string
+  note?: string
+  store_id: string
+  post_id: string
+  store_name: string
+  post_name: string
+  start_min: number
+  end_min: number
+  range_text: string
+  scope_hash: string
+  valid_from_min: number
+  valid_to_min: number
+  valid_from_text: string
+  valid_to_text: string
+  active: boolean
+  voided_clock_min: number | null
+  voided_text: string | null
+  void_reason: string
+  void_reason_text: string
+  created_clock_min: number
+  created_text: string
+  basis_statement_id: string | null
+}
+
+export type InquiryStatus =
+  | 'pending' | 'accepted' | 'declined' | 'expired' | 'superseded' | 'closed'
+
+export interface Inquiry {
+  id: string
+  code: string
+  employee_id: string
+  employee_name: string
+  employee_no?: string
+  employee_active: boolean
+  week_index: number
+  store_id: string
+  store_name: string
+  post_id: string
+  post_name: string
+  start_min: number
+  end_min: number
+  start_text: string
+  end_text: string
+  range_text: string
+  scope_hash: string
+  status: InquiryStatus
+  status_text: string
+  reply_deadline_min: number
+  reply_deadline_text: string
+  overdue: boolean
+  created_clock_min: number
+  created_text: string
+  decided_clock_min: number | null
+  decided_text: string | null
+  waiting_minutes: number | null
+  remaining_minutes: number | null
+  close_reason: string
+  linked_draft_shift_id: string | null
+  linked_shift: Shift | null
+  assertion: CandidateAssertion | null
+  reused: boolean
+  reused_from_assertion_id: string | null
+  conflict_hints?: { kind: string; level: string; message: string }[]
+}
+
+export interface ObtainedRange {
+  decision: 'accept' | 'decline'
+  store_name: string
+  post_name: string
+  start_min: number
+  end_min: number
+  range_text: string
+  valid_to_text: string
+  scope_hash: string
+}
+
+export interface StaffEmployeeRow {
+  id: string
+  employee_no: string
+  name: string
+  active: boolean
+  statement_status: 'active' | 'withdrawn' | 'none'
+  statement_submitted_text: string | null
+  window_count: number
+  obtained_ranges: ObtainedRange[]
+  inquiry_stats: Record<string, number>
+  inquiries: Inquiry[]
+}
+
+export interface StaffBoard {
+  week_index: number
+  week_start_min: number
+  week_end_min: number
+  clock: Clock
+  stores: { id: string; name: string; code: string }[]
+  posts: { id: string; store_id: string; code: string; name: string }[]
+  employees: StaffEmployeeRow[]
+  privacy: Record<string, unknown>
+}
+
+export interface MyAvailabilityPage {
+  week_index: number
+  week_start_min: number
+  week_end_min: number
+  clock: Clock
+  private_events: PrivateEvent[]
+  statement: AvailabilityStatement | null
+  inquiries: Inquiry[]
+  assertions: CandidateAssertion[]
+  privacy: Record<string, unknown>
+}
+
+export interface PublishDiffRow {
+  inquiry: Inquiry
+  shift: Shift | null
+  commitment: { status: string; scope_matches: boolean; confirmed_text: string } | null
+  responsibility: { published_text: string; source: string } | null
+  stage: string
+}
+
+export interface PublishDiff {
+  week_index: number
+  rows: PublishDiffRow[]
+  clock: number
+}
+
+export const INQUIRY_STATUS_LABEL: Record<string, string> = {
+  pending: '待答复·未知',
+  accepted: '断言可接',
+  declined: '断言不可接',
+  expired: '超时未答·未知',
+  superseded: '依据变更·需重询',
+  closed: '已关闭',
+}
+
+export const DIFF_STAGE_LABEL: Record<string, string> = {
+  waiting_reply: '等待员工答复（未知）',
+  asserted_awaiting_draft: '已断言可接·待落草稿',
+  draft_awaiting_confirmation: '草稿待本人承诺',
+  confirmed_awaiting_publish: '本人已确认·待正式发布',
+  published: '已正式发布',
+  declined: '员工断言不可接',
+  superseded: '依据变更需重询',
+  expired: '超时未答（未知，非拒绝）',
+  closed: '已关闭',
+}

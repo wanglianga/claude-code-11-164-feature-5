@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .db import connect, init_schema
 from .seed import seed_all
-from .routers import auth, clock, catalog, schedule, swaps, site, audit, demo
+from .routers import auth, clock, catalog, schedule, swaps, site, audit, demo, availability
 
 APP_DIR = Path(__file__).resolve().parent
 FRONTEND_DIST = Path(os.environ.get("FRONTEND_DIST", str(APP_DIR.parent.parent / "frontend" / "dist")))
@@ -72,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(audit.router)
     app.include_router(audit.dash_router)
     app.include_router(demo.router)
+    app.include_router(availability.router)
 
     # 生产/容器形态：托管 React 构建产物（SPA 回退到 index.html）
     if FRONTEND_DIST.exists():

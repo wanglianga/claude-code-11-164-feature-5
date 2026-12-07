@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from .. import services
+from .. import availability
 from ..db import connect
 from ..deps import require_roles
 
@@ -25,5 +26,14 @@ def showcase(emp=Depends(require_roles("scheduler", "supervisor"))):
     conn = connect()
     try:
         return services.run_showcase(conn)
+    finally:
+        conn.close()
+
+
+@router.post("/availability-showcase")
+def availability_showcase(emp=Depends(require_roles("scheduler", "supervisor"))):
+    conn = connect()
+    try:
+        return availability.run_availability_showcase(conn)
     finally:
         conn.close()

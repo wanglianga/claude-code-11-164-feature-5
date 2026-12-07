@@ -220,7 +220,8 @@ textarea.input { resize: vertical; min-height: 60px; }
 .wrap { flex-wrap: wrap; }
 .gap-8 { gap: 8px; } .gap-12 { gap: 12px; }
 .mt-8 { margin-top: 8px; } .mt-12 { margin-top: 12px; } .mt-16 { margin-top: 16px; } .mt-20 { margin-top: 20px; }
-.mb-0 { margin-bottom: 0; }
+.mb-0 { margin-bottom: 0; } .mb-8 { margin-bottom: 8px; } .mb-12 { margin-bottom: 12px; } .mb-16 { margin-bottom: 16px; }
+.ml-8 { margin-left: 8px; } .ml-12 { margin-left: 12px; } .ml-16 { margin-left: 16px; }
 .text-right { text-align: right; }
 
 /* ---------- 登录 ---------- */

@@ -1,7 +1,8 @@
 """SQLite 数据访问层：schema 初始化、连接管理、密码哈希。
 
 数据库保存：人员与技能、门店岗位、排班工作表与已发布责任快照、
-员工承诺、换班申请与逐人同意、责任变更历史、现场交接、审计事件、公司时钟与会话。
+员工承诺、换班申请与逐人同意、责任变更历史、现场交接、审计事件、公司时钟与会话，
+以及新周可用时间征集（断言协议）的私人事项、可用声明/允许区间、逐班征询单与断言。
 """
 from __future__ import annotations
 
@@ -177,12 +178,100 @@ CREATE TABLE IF NOT EXISTS clock_state (
     now_min INTEGER NOT NULL
 );
 
+-- ---------------------------------------------------------------- availability（新周可用时间征集，断言协议）
+-- 私人不可排事项：标题/详情/备注只对员工本人返回，任何主管接口、审计消息都不携带这些字段。
+CREATE TABLE IF NOT EXISTS private_events (
+    id TEXT PRIMARY KEY,
+    employee_id TEXT NOT NULL REFERENCES employees(id),
+    week_index INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    detail_text TEXT NOT NULL DEFAULT '',
+    start_min INTEGER NOT NULL,
+    end_min INTEGER NOT NULL,
+    created_clock_min INTEGER NOT NULL,
+    updated_clock_min INTEGER NOT NULL
+);
+
+-- 员工按周交出的可用声明：一周至多一条 active；更正 = 旧条置 withdrawn + 新条 active。
+CREATE TABLE IF NOT EXISTS availability_statements (
+    id TEXT PRIMARY KEY,
+    employee_id TEXT NOT NULL REFERENCES employees(id),
+    week_index INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('active','withdrawn')),
+    note TEXT NOT NULL DEFAULT '',
+    submitted_clock_min INTEGER NOT NULL,
+    withdrawn_clock_min INTEGER,
+    withdraw_note TEXT NOT NULL DEFAULT ''
+);
+
+-- 声明内“允许排班”的完整区间（员工本人选定后交出；主管只能看到这些区间，看不到区间外的私人安排）。
+CREATE TABLE IF NOT EXISTS availability_windows (
+    id TEXT PRIMARY KEY,
+    statement_id TEXT NOT NULL REFERENCES availability_statements(id) ON DELETE CASCADE,
+    employee_id TEXT NOT NULL REFERENCES employees(id),
+    week_index INTEGER NOT NULL,
+    start_min INTEGER NOT NULL,
+    end_min INTEGER NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 0
+);
+
+-- 主管逐班征询单：精确范围指纹 = 门店+岗位+起止（与 commitments 的 scope_hash 同算法）。
+CREATE TABLE IF NOT EXISTS candidate_inquiries (
+    id TEXT PRIMARY KEY,
+    code TEXT UNIQUE NOT NULL,
+    employee_id TEXT NOT NULL REFERENCES employees(id),
+    week_index INTEGER NOT NULL,
+    store_id TEXT NOT NULL REFERENCES stores(id),
+    post_id TEXT NOT NULL REFERENCES posts(id),
+    start_min INTEGER NOT NULL,
+    end_min INTEGER NOT NULL,
+    scope_hash TEXT NOT NULL,
+    reply_deadline_min INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK(status IN
+        ('pending','accepted','declined','expired','superseded','closed')),
+    created_clock_min INTEGER NOT NULL,
+    decided_clock_min INTEGER,
+    assertion_id TEXT,
+    close_reason TEXT NOT NULL DEFAULT '',
+    linked_draft_shift_id TEXT,
+    reused_from_assertion_id TEXT
+);
+
+-- 员工对具体候选班的断言（可接/不可接）+ 有效期。只有精确同范围候选可复用；
+-- 声明撤回/更正、账号关闭、转正式发布都会令断言提前失效，旧断言不能重放。
+CREATE TABLE IF NOT EXISTS candidate_assertions (
+    id TEXT PRIMARY KEY,
+    inquiry_id TEXT NOT NULL REFERENCES candidate_inquiries(id),
+    employee_id TEXT NOT NULL REFERENCES employees(id),
+    decision TEXT NOT NULL CHECK(decision IN ('accept','decline')),
+    note TEXT NOT NULL DEFAULT '',
+    store_id TEXT NOT NULL,
+    post_id TEXT NOT NULL,
+    start_min INTEGER NOT NULL,
+    end_min INTEGER NOT NULL,
+    scope_hash TEXT NOT NULL,
+    basis_statement_id TEXT,
+    valid_from_min INTEGER NOT NULL,
+    valid_to_min INTEGER NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    voided_clock_min INTEGER,
+    void_reason TEXT NOT NULL DEFAULT '',
+    created_clock_min INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_shifts_assignee_time ON shifts(assignee_id, start_min);
 CREATE INDEX IF NOT EXISTS idx_resp_assignee_time ON responsibilities(assignee_id, start_min);
 CREATE INDEX IF NOT EXISTS idx_consents_request ON swap_consents(request_id);
 CREATE INDEX IF NOT EXISTS idx_audit_request ON audit_events(request_id);
 CREATE INDEX IF NOT EXISTS idx_audit_shift ON audit_events(shift_id);
 CREATE INDEX IF NOT EXISTS idx_hist_shift ON assignment_history(shift_id);
+CREATE INDEX IF NOT EXISTS idx_private_emp_week ON private_events(employee_id, week_index);
+CREATE INDEX IF NOT EXISTS idx_windows_emp_week ON availability_windows(employee_id, week_index);
+CREATE INDEX IF NOT EXISTS idx_inquiries_emp_week ON candidate_inquiries(employee_id, week_index);
+CREATE INDEX IF NOT EXISTS idx_assertions_emp ON candidate_assertions(employee_id);
+-- 同一员工同一精确范围至多一条待答复征询（重复征询走复用或先生成新单，杜绝重复轰炸）。
+CREATE UNIQUE INDEX IF NOT EXISTS idx_inquiry_one_pending
+ON candidate_inquiries(employee_id, scope_hash) WHERE status='pending';
 """
 
 
@@ -253,6 +342,8 @@ def reset_database() -> sqlite3.Connection:
     tables = [
         "audit_events", "sessions", "clock_state", "handovers", "assignment_history",
         "swap_consents", "swap_requests", "commitments", "responsibilities", "shifts",
+        "candidate_assertions", "candidate_inquiries", "availability_windows",
+        "availability_statements", "private_events",
         "skills", "posts", "stores", "employees",
     ]
     conn.execute("PRAGMA foreign_keys=OFF")

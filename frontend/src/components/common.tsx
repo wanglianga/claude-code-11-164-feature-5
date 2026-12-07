@@ -65,6 +65,12 @@ const STATUS_STYLE: Record<string, string> = {
   awaiting: 'badge-amber',
   checked_in: 'badge-blue',
   completed: 'badge-green',
+  // 候选征询（断言协议）
+  accepted: 'badge-green',
+  declined: 'badge-red',
+  expired: 'badge-amber',
+  superseded: 'badge-amber',
+  closed: 'badge-gray',
 }
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {

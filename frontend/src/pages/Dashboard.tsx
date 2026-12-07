@@ -12,13 +12,17 @@ export default function DashboardPage() {
   const { data, loading, error, reload } = useAsync<Dashboard>(() => api('GET', '/dashboard'), [])
   const [busy, setBusy] = useState('')
 
-  async function demoAction(kind: 'showcase' | 'reset') {
+  async function demoAction(kind: 'showcase' | 'reset' | 'availability') {
     setBusy(kind)
     try {
-      const r = await api('POST', `/demo/${kind}`, {})
-      toast(kind === 'showcase'
-        ? `演示剧本已加载：${r.r1.code} 征询中（2日），${r.r2.code} 已生效`
-        : '演示数据已重置为初始种子', 'success')
+      const r = await api('POST', `/demo/${kind === 'availability' ? 'availability-showcase' : kind}`, {})
+      if (kind === 'availability') {
+        toast(`可用征集剧本已编排（${r.steps.length} 个场景，隐私检查${r.privacy_leak_found.length === 0 ? '通过' : '失败'}），请到「候选征询」查看`, 'success')
+      } else {
+        toast(kind === 'showcase'
+          ? `演示剧本已加载：${r.r1.code} 征询中（2日），${r.r2.code} 已生效`
+          : '演示数据已重置为初始种子', 'success')
+      }
       clockChanged()
       reload()
     } catch (e: any) {
@@ -63,6 +67,12 @@ export default function DashboardPage() {
               <button className="btn btn-soft" disabled={busy === 'reset'} onClick={() => demoAction('reset')}>
                 {busy === 'reset' ? '重置中…' : '↺ 重置种子数据'}
               </button>
+              {isStaff && (
+                <button className="btn btn-soft" disabled={busy === 'availability'}
+                  onClick={() => demoAction('availability')} title="新周可用时间征集断言协议剧本">
+                  {busy === 'availability' ? '编排中…' : '🔒 可用时间征集剧本'}
+                </button>
+              )}
               <button className="btn btn-primary" disabled={busy === 'showcase'} onClick={() => demoAction('showcase')}>
                 {busy === 'showcase' ? '编排中…' : '▶ 一键加载演示剧本'}
               </button>

@@ -271,12 +271,18 @@ def update_shift(conn: sqlite3.Connection, actor: dict[str, Any], shift_id: str,
 
     invalidated_requests, noted_requests = _mark_requests_of_shift(conn, shift_id, scope_changed, now)
 
+    # 关联该草稿班的候选征询：范围一变，旧断言即刻失效，必须重新征询
+    inquiry_invalidated = 0
+    if scope_changed:
+        from . import availability
+        inquiry_invalidated = availability.on_shift_scope_changed_hook(conn, shift_id, now)
     add_event(conn, type_="schedule.shift_updated",
               message=f"{actor['name']} 修改班次 {row['code']}：{json_dumps(fields)}"
                       + ("（已发布班次转为草稿，旧责任快照保留）" if new_status == "draft" and row["status"] == "published" else ""),
               actor=actor, shift_id=shift_id,
               payload={"fields": fields, "new_status": new_status,
-                       "invalidated_requests": invalidated_requests, "noted_requests": noted_requests})
+                       "invalidated_requests": invalidated_requests, "noted_requests": noted_requests,
+                       "inquiry_invalidated": inquiry_invalidated})
     new_row = conn.execute("SELECT * FROM shifts WHERE id=?", (shift_id,)).fetchone()
     return {
         "shift": shift_with_refs(conn, new_row),
@@ -284,6 +290,7 @@ def update_shift(conn: sqlite3.Connection, actor: dict[str, Any], shift_id: str,
         "invalidated_commitments": invalidated_commitments,
         "invalidated_requests": invalidated_requests,
         "noted_requests": noted_requests,
+        "inquiry_invalidated": inquiry_invalidated,
     }
 
 
@@ -338,6 +345,8 @@ def delete_shift(conn: sqlite3.Connection, actor: dict[str, Any], shift_id: str)
         raise error(409, "SHIFT_REFERENCED", "该班次被换班申请引用，不能删除",
                     requests=[dict(r) for r in referenced])
     conn.execute("DELETE FROM commitments WHERE shift_id=?", (shift_id,))
+    from . import availability
+    availability.on_shift_deleted_hook(conn, shift_id)
     conn.execute("DELETE FROM shifts WHERE id=?", (shift_id,))
     add_event(conn, type_="schedule.shift_deleted",
               message=f"{actor['name']} 删除草稿班次 {row['code']}", actor=actor, shift_id=shift_id)
@@ -412,6 +421,13 @@ def publish_shifts(conn: sqlite3.Connection, actor: dict[str, Any],
                   payload={"code": sh["code"], "change_type": change_type})
         published.append(shift_with_refs(conn, conn.execute(
             "SELECT * FROM shifts WHERE id=?", (sh["id"],)).fetchone(), maps))
+    # 正式发布后归档对应征询断言（断言完成使命；已发布责任不再受私人日历变更影响）
+    from . import availability
+    hook = availability.on_publish_hook(conn, targets, now)
+    add_event(conn, type_="availability.publish_archived", actor=actor, operation_id=op,
+              message=f"本次发布归档 {hook['inquiries_closed']} 条候选征询：可接断言已转化为正式责任，"
+                      "后续私人日历调整不能删除该班，须另办调整申请",
+              payload=hook)
     return {"published": published, "skipped": skipped, "operation_id": op, "issues": issues}
 
 
@@ -1158,6 +1174,8 @@ def reseed(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA foreign_keys=OFF")
     for t in ("audit_events", "sessions", "clock_state", "handovers", "assignment_history",
               "swap_consents", "swap_requests", "commitments", "responsibilities", "shifts",
+              "candidate_assertions", "candidate_inquiries", "availability_windows",
+              "availability_statements", "private_events",
               "skills", "posts", "stores", "employees"):
         conn.execute(f"DROP TABLE IF EXISTS {t}")
     conn.execute("PRAGMA foreign_keys=ON")

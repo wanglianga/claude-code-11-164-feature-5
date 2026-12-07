@@ -9,6 +9,8 @@ const NAV = [
   { to: '/', label: '总览', end: true },
   { to: '/schedule', label: '排班编辑' },
   { to: '/commitments', label: '个人承诺' },
+  { to: '/my-availability', label: '我的可用时间' },
+  { to: '/candidate-inquiries', label: '候选征询', roles: ['scheduler', 'supervisor'] },
   { to: '/swaps', label: '换班征询' },
   { to: '/review', label: '主管审查' },
   { to: '/site', label: '现场接班' },
@@ -101,7 +103,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           </div>
         </div>
         <nav className="nav">
-          {NAV.map((n) => (
+          {NAV.filter((n) => !('roles' in n) || (n.roles as string[]).includes(employee?.role ?? '')).map((n) => (
             <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? 'active' : '')}>
               {n.label}
             </NavLink>
